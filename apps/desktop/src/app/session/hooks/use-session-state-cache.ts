@@ -44,6 +44,7 @@ import {
 import type { ClientSessionState } from '../../types'
 import { SessionStateCache } from '../session-state-cache'
 
+import { acknowledgeModelPick, getPendingModelPick } from './model-pick-ledger'
 import {
   invalidatePersistedDisplayTranscriptAuthority,
   suppressTranscriptForView,
@@ -89,7 +90,7 @@ interface SessionStateCacheOptions {
   setMessages: (messages: ChatMessage[]) => void
 }
 
-function syncRuntimeMetadataToView(state: ClientSessionState) {
+function syncRuntimeMetadataToView(state: ClientSessionState, sessionId?: string) {
   // Transient: this runs on every session-state sync, including the periodic
   // session.info heartbeat, whose reported model/provider is the runtime's
   // resolved identity (e.g. the generic `custom` billing class), not a user
@@ -101,14 +102,24 @@ function syncRuntimeMetadataToView(state: ClientSessionState) {
   // setter does a localStorage read+write, so compare against the live atom
   // first: the value is mirrored only when it actually differs.
   const model = state.model ?? ''
+  const provider = state.provider ?? ''
+  const pendingPick = sessionId ? getPendingModelPick(sessionId) : null
+  // Provider can be normalized by the runtime (for example to `custom`), so
+  // the model is the confirmation boundary. An old heartbeat has the old
+  // model and must not overwrite either optimistic field.
+  const isConfirmedPick = pendingPick !== null && pendingPick.model === model
 
-  if ($currentModel.get() !== model) {
+  if (sessionId && isConfirmedPick) {
+    acknowledgeModelPick(sessionId, model)
+  }
+
+  const shouldPreservePendingModel = pendingPick !== null && !isConfirmedPick
+
+  if (!shouldPreservePendingModel && $currentModel.get() !== model) {
     setCurrentModelTransient(model)
   }
 
-  const provider = state.provider ?? ''
-
-  if ($currentProvider.get() !== provider) {
+  if (!shouldPreservePendingModel && $currentProvider.get() !== provider) {
     setCurrentProviderTransient(provider)
   }
 
@@ -441,7 +452,7 @@ export function useSessionStateCache({
 
     viewSessionIdRef.current = pending.sessionId
 
-    syncRuntimeMetadataToView(pending.state)
+    syncRuntimeMetadataToView(pending.state, pending.sessionId)
     setBusy(pending.state.busy)
     setMutableRef(busyRef, pending.state.busy)
     setAwaitingResponse(pending.state.awaitingResponse)
@@ -472,7 +483,7 @@ export function useSessionStateCache({
       const gate = transcriptViewGateByRuntimeIdRef.current.get(sessionId)
       const viewState = suppressTranscriptForView(state, gate ?? null)
 
-      syncRuntimeMetadataToView(viewState)
+      syncRuntimeMetadataToView(viewState, sessionId)
       pendingViewStateRef.current = { live: liveDelta, sessionId, state: viewState }
 
       // Terminal / attention transitions (turn finished, error, or the agent is

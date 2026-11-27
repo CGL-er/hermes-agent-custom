@@ -43,6 +43,7 @@ import {
   setZoneParkedTiles
 } from '@/store/session-states'
 
+import { beginModelPick, settleModelPick } from './model-pick-ledger'
 import { useSessionActions } from './use-session-actions'
 import { cachedSessionRow } from './use-session-actions/utils'
 import { useSessionStateCache } from './use-session-state-cache'
@@ -385,6 +386,81 @@ describe('useSessionStateCache — stored-id rotation provenance', () => {
     // Main already shows the conversation on the new tip: the tile is dropped
     // entirely (main OR tile — never both).
     expect($sessionTiles.get()).toHaveLength(0)
+  })
+})
+
+// A model pick is painted before config.set/session.info confirms it. A delayed
+// heartbeat for the old runtime model must not erase that paint.
+describe('useSessionStateCache — optimistic model pick reconciliation', () => {
+  afterEach(() => {
+    cleanup()
+    clearAllSessionStates()
+    setActiveSessionId(null)
+    setActiveSessionStoredIdRotation(null)
+    setSelectedStoredSessionId(null)
+    setSessions([])
+    $sessionTiles.set([])
+    setCurrentModel('')
+    setCurrentProvider('')
+  })
+
+  it('does not let a stale session.info heartbeat overwrite an in-flight optimistic pick', () => {
+    const sessionId = 'model-pick-race-runtime'
+    const pickKey = `regression\n${sessionId}`
+
+    const before = {
+      composerSelection: { model: 'old-model', provider: 'old-provider', source: '' as const },
+      model: 'old-model',
+      provider: 'old-provider',
+      reasoningEffortWire: ''
+    }
+
+    const painted = {
+      composerSelection: { model: 'new-model', provider: 'new-provider', source: 'manual' as const },
+      model: 'new-model',
+      provider: 'new-provider',
+      reasoningEffortWire: ''
+    }
+
+    const token = beginModelPick(pickKey, before, painted)
+    setCurrentModel('new-model')
+    setCurrentProvider('new-provider')
+
+    let cache!: Cache
+    render(
+      <Harness
+        activeSessionId={sessionId}
+        onReady={value => (cache = value)}
+        selectedStoredSessionId="stored-model-pick"
+      />
+    )
+
+    act(() => {
+      cache.updateSessionState(
+        sessionId,
+        state => ({ ...state, model: 'old-model', provider: 'old-provider' }),
+        'stored-model-pick'
+      )
+    })
+
+    expect($currentModel.get()).toBe('new-model')
+    expect($currentProvider.get()).toBe('new-provider')
+
+    settleModelPick(pickKey, token, true)
+
+    act(() => {
+      cache.updateSessionState(sessionId, state => ({ ...state, model: 'old-model', provider: 'old-provider' }))
+    })
+
+    expect($currentModel.get()).toBe('new-model')
+    expect($currentProvider.get()).toBe('new-provider')
+
+    act(() => {
+      cache.updateSessionState(sessionId, state => ({ ...state, model: 'new-model', provider: 'new-provider' }))
+    })
+
+    expect($currentModel.get()).toBe('new-model')
+    expect($currentProvider.get()).toBe('new-provider')
   })
 })
 

@@ -18,6 +18,11 @@ interface PendingPick {
   token: number
 }
 
+interface AwaitingConfirmation {
+  painted: ModelPickSnapshot
+  token: number
+}
+
 interface SessionPicks {
   confirmed: ModelPickSnapshot
   // The pick `confirmed` came from (0: the selection before any pick): an older pick's late reply never replaces it.
@@ -28,6 +33,7 @@ interface SessionPicks {
 
 let pickSequence = 0
 const picksBySession = new Map<string, SessionPicks>()
+const awaitingConfirmationBySession = new Map<string, AwaitingConfirmation>()
 // Newest pick per session while it is unsettled; a settled newest pick leaves no entry.
 const latestPickBySession = new Map<string, number>()
 
@@ -36,13 +42,24 @@ export function beginModelPick(sessionId: string, before: ModelPickSnapshot, pai
   const token = ++pickSequence
   const picks = picksBySession.get(sessionId)
 
+  for (const key of awaitingConfirmationBySession.keys()) {
+    if (key.endsWith(`\n${sessionId}`)) {
+      awaitingConfirmationBySession.delete(key)
+    }
+  }
+
   latestPickBySession.set(sessionId, token)
 
   if (picks) {
     picks.pending.push({ painted, token })
     picks.shown = painted
   } else {
-    picksBySession.set(sessionId, { confirmed: before, confirmedToken: 0, pending: [{ painted, token }], shown: painted })
+    picksBySession.set(sessionId, {
+      confirmed: before,
+      confirmedToken: 0,
+      pending: [{ painted, token }],
+      shown: painted
+    })
   }
 
   return token
@@ -51,6 +68,43 @@ export function beginModelPick(sessionId: string, before: ModelPickSnapshot, pai
 /** Whether a newer pick for the session was made after this one. Ask before settling it. */
 export function isPickSuperseded(sessionId: string, token: number): boolean {
   return latestPickBySession.get(sessionId) !== token
+}
+
+/** The optimistic selection currently painted for a runtime session, if any. */
+export function getPendingModelPick(sessionId: string): ModelPickSnapshot | null {
+  let latestToken = -1
+  let latestPainted: ModelPickSnapshot | null = null
+
+  for (const [key, picks] of picksBySession) {
+    if (!key.endsWith(`\n${sessionId}`)) {
+      continue
+    }
+
+    for (const pending of picks.pending) {
+      if (pending.token > latestToken) {
+        latestToken = pending.token
+        latestPainted = pending.painted
+      }
+    }
+  }
+
+  for (const [key, awaiting] of awaitingConfirmationBySession) {
+    if (key.endsWith(`\n${sessionId}`) && awaiting.token > latestToken) {
+      latestToken = awaiting.token
+      latestPainted = awaiting.painted
+    }
+  }
+
+  return latestPainted
+}
+
+/** Retire the response guard once session.info reports the selected model. */
+export function acknowledgeModelPick(sessionId: string, model: string): void {
+  for (const [key, awaiting] of awaitingConfirmationBySession) {
+    if (key.endsWith(`\n${sessionId}`) && awaiting.painted.model === model) {
+      awaitingConfirmationBySession.delete(key)
+    }
+  }
 }
 
 /**
@@ -76,6 +130,7 @@ export function settleModelPick(sessionId: string, token: number, applied: boole
   if (applied && token > picks.confirmedToken) {
     picks.confirmed = settled.painted
     picks.confirmedToken = token
+    awaitingConfirmationBySession.set(sessionId, { painted: settled.painted, token })
   }
 
   if (picks.pending.length === 0) {
