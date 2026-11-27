@@ -35,6 +35,9 @@ CREATE TABLE IF NOT EXISTS projects (
     color         TEXT,
     board_slug    TEXT,
     primary_path  TEXT,
+    project_type  TEXT NOT NULL DEFAULT 'local',
+    ssh_host      TEXT,
+    remote_path   TEXT,
     created_at    INTEGER NOT NULL,
     archived      INTEGER NOT NULL DEFAULT 0
 );
@@ -74,9 +77,9 @@ _BRANCH_SAFE_RE = re.compile(r"[^a-z0-9._-]+")
 _INITIALIZED_PATHS: set[str] = set()
 # TEXT columns added to `projects` after v1; re-applied idempotently on every open so a legacy DB
 # upgrades in place.
-_OPTIONAL_PROJECT_COLUMNS = ("board_slug", "primary_path", "icon", "color")
+_OPTIONAL_PROJECT_COLUMNS = ("board_slug", "primary_path", "icon", "color", "project_type", "ssh_host", "remote_path")
 # Nullable TEXT columns that may be absent from a legacy row.
-_OPTIONAL_ROW_FIELDS = ("description", "icon", "color", "board_slug", "primary_path")
+_OPTIONAL_ROW_FIELDS = ("description", "icon", "color", "board_slug", "primary_path", "project_type", "ssh_host", "remote_path")
 _ACTIVE_META_KEY = "active_id"
 _DISCOVERY_POLICY_META_KEY = "repo_discovery_policy"
 
@@ -127,7 +130,8 @@ def connect(db_path: Optional[Path] = None) -> sqlite3.Connection:
         cols = {row["name"] for row in conn.execute("PRAGMA table_info(projects)")}
         for col in _OPTIONAL_PROJECT_COLUMNS:
             if col not in cols:
-                _add_column_if_missing(conn, "projects", col, f"{col} TEXT")
+                default = " TEXT NOT NULL DEFAULT 'local'" if col == "project_type" else " TEXT"
+                _add_column_if_missing(conn, "projects", col, f"{col}{default}")
         _INITIALIZED_PATHS.add(resolved)
 
     return open_db(path, db_label="projects.db", foreign_keys=True, initialize=_initialize)
@@ -167,6 +171,9 @@ class Project:
     color: Optional[str] = None
     board_slug: Optional[str] = None
     primary_path: Optional[str] = None
+    project_type: str = "local"
+    ssh_host: Optional[str] = None
+    remote_path: Optional[str] = None
     archived: bool = False
     folders: list[ProjectFolder] = field(default_factory=list)
 
@@ -221,6 +228,7 @@ def create_project(
     conn: sqlite3.Connection, *, name: str, slug: Optional[str] = None, folders: Optional[Iterable[str]] = None,
     primary_path: Optional[str] = None, description: Optional[str] = None, icon: Optional[str] = None,
     color: Optional[str] = None, board_slug: Optional[str] = None, allow_duplicate_path: bool = False,
+    project_type: str = "local", ssh_host: Optional[str] = None, remote_path: Optional[str] = None,
 ) -> str:
     """Create a project and return its id. ``folders`` are normalized to absolute paths; ``primary_path``
     is added to the folder set (if absent) and marked primary, else the first folder becomes primary."""
@@ -232,11 +240,22 @@ def create_project(
     now = _now()
     folder_paths = list(dict.fromkeys(p for p in map(_normalize_path, folders or []) if p))
     primary = _normalize_path(primary_path) if primary_path else None
+    project_type = str(project_type or "local").strip().lower()
+    if project_type not in {"local", "remote"}:
+        raise ValueError("project_type must be local or remote")
+    if project_type == "remote":
+        if not ssh_host or not remote_path:
+            raise ValueError("remote projects require ssh_host and remote_path")
+        from tools.remote_projects import normalize_remote_path
+        remote_path = normalize_remote_path(remote_path)
+        ssh_host = str(ssh_host).strip()
+        folder_paths = [remote_path]
+        primary = remote_path
     if primary and primary not in folder_paths:
         folder_paths.insert(0, primary)
     if primary is None and folder_paths:
         primary = folder_paths[0]
-    existing = find_by_primary_path(conn, primary) if primary and not allow_duplicate_path else None
+    existing = find_by_primary_path(conn, primary) if primary and project_type == "local" and not allow_duplicate_path else None
     if existing is not None:
         raise ValueError(
             f"folder already belongs to project '{existing.slug}' ({existing.id}); "
@@ -244,10 +263,10 @@ def create_project(
         )
     with write_txn(conn):
         conn.execute(
-            "INSERT INTO projects (id, slug, name, description, icon, color, board_slug,  primary_path, created_at, archived) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)",
+            "INSERT INTO projects (id, slug, name, description, icon, color, board_slug, primary_path, project_type, ssh_host, remote_path, created_at, archived) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)",
             (pid, _unique_slug(conn, slug_candidate), name, description, icon, color,
-             normalize_slug(board_slug) if board_slug else None, primary, now),
+             normalize_slug(board_slug) if board_slug else None, primary, project_type, ssh_host, remote_path, now),
         )
         conn.executemany(
             "INSERT INTO project_folders (project_id, path, label, is_primary, added_at) VALUES (?, ?, ?, ?, ?)",

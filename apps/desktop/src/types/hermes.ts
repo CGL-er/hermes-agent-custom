@@ -1214,6 +1214,9 @@ export interface ProjectInfo {
   color: null | string
   board_slug: null | string
   primary_path: null | string
+  project_type?: 'local' | 'remote'
+  ssh_host?: null | string
+  remote_path?: null | string
   archived: boolean
   created_at: number
   folders: ProjectFolder[]

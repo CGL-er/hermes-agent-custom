@@ -2585,6 +2585,9 @@ export interface ProjectInfo {
   color?: string | null
   board_slug?: string | null
   primary_path?: string | null
+  project_type?: string
+  ssh_host?: string | null
+  remote_path?: string | null
   archived?: boolean
   created_at: number
   folders?: ProjectFolder[]
@@ -2604,6 +2607,57 @@ export interface ProjectIdParams {
 export interface ProjectResult {
   project: ProjectInfo
 }
+export interface SshHostsParams {
+  profile?: string | null
+}
+export interface SshHostsResult {
+  hosts: string[]
+}
+export interface RemoteProjectDirectoryParams {
+  profile?: string | null
+  ssh_host: string
+  remote_path: string
+}
+export interface RemoteProjectDirectoryResult {
+  host: string
+  path: string
+  entries: Record<string, unknown>[]
+  truncated?: boolean
+}
+export interface RemoteProjectExecParams {
+  profile?: string | null
+  project_id: string
+  command: string
+  cwd?: string | null
+}
+export interface RemoteProjectExecResult {
+  host: string
+  cwd: string
+  stdout: string
+  stderr: string
+  returncode: number
+}
+export interface RemoteProjectFileParams {
+  profile?: string | null
+  project_id: string
+  path: string
+}
+export interface RemoteProjectReadResult {
+  host: string
+  path: string
+  content: string
+}
+export interface RemoteProjectWriteParams {
+  profile?: string | null
+  project_id: string
+  path: string
+  content: string
+}
+export interface RemoteProjectWriteResult {
+  host: string
+  path: string
+  bytes: number
+}
 /** ``use`` also activates the new project. */
 export interface ProjectsCreateParams {
   profile?: string | null
@@ -2616,6 +2670,9 @@ export interface ProjectsCreateParams {
   color?: string | null
   board_slug?: string | null
   use?: boolean
+  project_type?: string
+  ssh_host?: string | null
+  remote_path?: string | null
 }
 export interface OptionalProjectResult {
   project?: ProjectInfo | null
@@ -6736,12 +6793,22 @@ export interface RpcMethods {
   'projects.project_sessions': { params: ProjectsProjectSessionsParams; result: ProjectsProjectSessionsResult }
   /** Persist repo roots found by the client's (desktop-side) scan; return the merged list. */
   'projects.record_repos': { params: ProjectsRecordReposParams; result: ProjectsRecordReposResult }
+  /** List one bounded remote directory using the selected OpenSSH config alias. */
+  'projects.remote_directory': { params: RemoteProjectDirectoryParams; result: RemoteProjectDirectoryResult }
+  /** Execute a bounded command inside a persisted remote project's root. */
+  'projects.remote_exec': { params: RemoteProjectExecParams; result: RemoteProjectExecResult }
+  /** Read bounded UTF-8 text from a persisted remote project. */
+  'projects.remote_read_text': { params: RemoteProjectFileParams; result: RemoteProjectReadResult }
+  /** Write bounded UTF-8 text inside a persisted remote project. */
+  'projects.remote_write_text': { params: RemoteProjectWriteParams; result: RemoteProjectWriteResult }
   /** Detach a folder from a project. */
   'projects.remove_folder': { params: ProjectFolderParams; result: ProjectResult }
   /** Switch (or clear) the active project for the profile. */
   'projects.set_active': { params: ProjectsSetActiveParams; result: ActiveIdResult }
   /** Make one attached folder the project's primary path. */
   'projects.set_primary': { params: ProjectFolderParams; result: ProjectResult }
+  /** List concrete SSH aliases from the gateway user's ~/.ssh/config. */
+  'projects.ssh_hosts': { params: SshHostsParams; result: SshHostsResult }
   /** Project → repo → lane overview with counts and a few preview sessions per project. */
   'projects.tree': { params: ProjectsTreeParams; result: ProjectsTreeResult }
   /** Patch a project's display fields; answers the refreshed project. */
@@ -7106,9 +7173,14 @@ export const RPC_METHODS = [
   'projects.list',
   'projects.project_sessions',
   'projects.record_repos',
+  'projects.remote_directory',
+  'projects.remote_exec',
+  'projects.remote_read_text',
+  'projects.remote_write_text',
   'projects.remove_folder',
   'projects.set_active',
   'projects.set_primary',
+  'projects.ssh_hosts',
   'projects.tree',
   'projects.update',
   'prompt.background',

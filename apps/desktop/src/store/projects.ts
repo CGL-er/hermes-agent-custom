@@ -1009,6 +1009,9 @@ export interface CreateProjectInput {
   icon?: string
   color?: string
   boardSlug?: string
+  projectType?: 'local' | 'remote'
+  sshHost?: string
+  remotePath?: string
   use?: boolean
   // Free-text project idea; written to IDEA.md at the primary folder on create.
   idea?: string
@@ -1016,6 +1019,55 @@ export interface CreateProjectInput {
    *  edge / pane center). The completion side opens the created project's
    *  fresh session draft exactly there; absent = the plain-click behavior. */
   dropPlacement?: NewSessionPlacement
+}
+
+export async function listProjectSshHosts(): Promise<string[]> {
+  const context = await activeProjectsContext(writableProjectProfile())
+  const result = await gatewayRequestOn<{ hosts: string[] }>(context.gateway, 'projects.ssh_hosts', { profile: context.profile })
+
+  return result.hosts
+}
+
+export async function browseRemoteProjectDirectory(sshHost: string, remotePath: string): Promise<{
+  entries: Array<{ name: string; path: string; kind: string }>
+  path: string
+}> {
+  const context = await activeProjectsContext(writableProjectProfile())
+
+  return gatewayRequestOn(context.gateway, 'projects.remote_directory', {
+    profile: context.profile, ssh_host: sshHost, remote_path: remotePath
+  })
+}
+
+export async function readRemoteProjectText(projectId: string, path: string): Promise<string> {
+  const context = await activeProjectsContext(writableProjectProfile())
+
+  const result = await gatewayRequestOn<{ content: string }>(context.gateway, 'projects.remote_read_text', {
+    profile: context.profile, project_id: projectId, path
+  })
+
+  return result.content
+}
+
+export async function writeRemoteProjectText(projectId: string, path: string, content: string): Promise<void> {
+  const context = await activeProjectsContext(writableProjectProfile())
+  await gatewayRequestOn(context.gateway, 'projects.remote_write_text', {
+    profile: context.profile, project_id: projectId, path, content
+  })
+}
+
+export async function executeRemoteProject(projectId: string, command: string, cwd?: string): Promise<{
+  cwd: string
+  host: string
+  returncode: number
+  stderr: string
+  stdout: string
+}> {
+  const context = await activeProjectsContext(writableProjectProfile())
+
+  return gatewayRequestOn(context.gateway, 'projects.remote_exec', {
+    profile: context.profile, project_id: projectId, command, cwd
+  })
 }
 
 // Generate a project idea via the stateless llm.oneshot RPC (inherits the live
@@ -1136,6 +1188,9 @@ export async function createProject(input: CreateProjectInput): Promise<ProjectI
           icon: input.icon,
           color: input.color,
           board_slug: input.boardSlug,
+          project_type: input.projectType ?? 'local',
+          ssh_host: input.sshHost,
+          remote_path: input.remotePath,
           use: input.use ?? false
         },
         context.profile

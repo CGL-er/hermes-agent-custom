@@ -25,11 +25,13 @@ import {
   $newProjectDropPlacement,
   $projectDialog,
   addProjectFolders,
+  browseRemoteProjectDirectory,
   clearNewProjectDropPlacement,
   closeProjectDialog,
   createProject,
   enterProject,
   generateProjectIdea,
+  listProjectSshHosts,
   pickProjectFolders,
   renameProject
 } from '@/store/projects'
@@ -49,6 +51,13 @@ export function ProjectDialog() {
   const [name, setName] = useState('')
   const [folders, setFolders] = useState<string[]>([])
   const [idea, setIdea] = useState('')
+  const [projectType, setProjectType] = useState<'local' | 'remote'>('local')
+  const [sshHosts, setSshHosts] = useState<string[]>([])
+  const [sshHost, setSshHost] = useState('')
+  const [remotePath, setRemotePath] = useState('/')
+  const [remoteEntries, setRemoteEntries] = useState<Array<{ name: string; path: string; kind: string }>>([])
+  const [remoteLoading, setRemoteLoading] = useState(false)
+  const [remoteError, setRemoteError] = useState<string | null>(null)
   const [templates, setTemplates] = useState<ProjectIdeaTemplate[]>([])
   const [generatingIdea, setGeneratingIdea] = useState(false)
   const [submitting, setSubmitting] = useState(false)
@@ -75,6 +84,11 @@ export function ProjectDialog() {
       setName(state?.name ?? '')
       setFolders([])
       setIdea('')
+      setProjectType('local')
+      setSshHost('')
+      setRemotePath('/')
+      setRemoteEntries([])
+      setRemoteError(null)
       setTemplates(randomIdeaTemplates())
       setGeneratingIdea(false)
       setSubmitting(false)
@@ -84,6 +98,36 @@ export function ProjectDialog() {
       }
     }
   }, [open, mode, state?.name])
+
+  useEffect(() => {
+    if (!open || mode !== 'create' || projectType !== 'remote') {return}
+    let active = true
+    void listProjectSshHosts().then(hosts => {
+      if (active) {
+        setSshHosts(hosts)
+        setSshHost(current => current || hosts[0] || '')
+      }
+    }).catch(err => active && setRemoteError(err instanceof Error ? err.message : String(err)))
+
+    return () => { active = false }
+  }, [open, mode, projectType])
+
+  useEffect(() => {
+    if (!open || mode !== 'create' || projectType !== 'remote' || !sshHost || !remotePath.startsWith('/')) {return}
+    let active = true
+    setRemoteLoading(true)
+    setRemoteError(null)
+    void browseRemoteProjectDirectory(sshHost, remotePath).then(result => {
+      if (active) {setRemoteEntries(result.entries)}
+    }).catch(err => {
+      if (active) {
+        setRemoteEntries([])
+        setRemoteError(err instanceof Error ? err.message : String(err))
+      }
+    }).finally(() => active && setRemoteLoading(false))
+
+    return () => { active = false }
+  }, [open, mode, projectType, sshHost, remotePath])
 
   const onOpenChange = (next: boolean) => {
     if (!next) {
@@ -160,24 +204,24 @@ export function ProjectDialog() {
       return
     }
 
-    // A project owns sessions by folder (cwd-prefix), so creation requires at
-    // least one — a folder-less project couldn't hold a session anyway.
-    if (mode === 'create' && trimmed && folders.length) {
-      // The arm is consumed exactly on SUCCESS (before the close): a failed
-      // create leaves the dialog open for a retry that still lands where it
-      // was dropped; the open-state effect discards it on cancel/teardown.
+    const canCreate = mode === 'create' && trimmed && (
+      projectType === 'local' ? folders.length > 0 : Boolean(sshHost && remotePath.startsWith('/'))
+    )
+
+    if (canCreate) {
       await runSubmit(async () => {
         const created = await createProject({
           dropPlacement,
-          folders,
+          folders: projectType === 'local' ? folders : undefined,
           idea: idea.trim() || undefined,
           name: trimmed,
+          projectType,
+          sshHost: projectType === 'remote' ? sshHost : undefined,
+          remotePath: projectType === 'remote' ? remotePath : undefined,
           use: true
         })
 
-        if (created) {
-          enterProject(created.id)
-        }
+        if (created) {enterProject(created.id)}
       }, clearNewProjectDropPlacement)
     }
   }
@@ -209,6 +253,25 @@ export function ProjectDialog() {
           <DialogTitle>{title}</DialogTitle>
           {mode === 'create' && <DialogDescription>{p.createDesc}</DialogDescription>}
         </DialogHeader>
+
+        {mode === 'create' && (
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-(--ui-text-tertiary)">Location</span>
+            <select className="rounded border border-border bg-background px-2 py-1 text-xs" onChange={event => setProjectType(event.target.value as 'local' | 'remote')} value={projectType}>
+              <option value="local">Local</option>
+              <option value="remote">Remote SSH</option>
+            </select>
+          </div>
+        )}
+
+        {mode === 'create' && projectType === 'remote' && (
+          <div className="flex flex-col gap-2 rounded-md border border-border/70 p-2">
+            <label className="flex items-center gap-2 text-xs"><span className="w-20 text-(--ui-text-tertiary)">SSH host</span><select className="min-w-0 flex-1 rounded border border-border bg-background px-2 py-1" onChange={event => { setSshHost(event.target.value); setRemotePath('/') }} value={sshHost}><option value="">Select host…</option>{sshHosts.map(host => <option key={host} value={host}>{host}</option>)}</select></label>
+            <div className="flex items-center gap-2 text-xs"><span className="w-20 shrink-0 text-(--ui-text-tertiary)">Directory</span><Input onChange={event => setRemotePath(event.target.value)} value={remotePath} /></div>
+            <div className="max-h-32 overflow-y-auto rounded bg-(--ui-control-hover-background) p-1 text-xs">{remoteLoading && <span className="px-2 text-(--ui-text-tertiary)">Loading…</span>}{!remoteLoading && remoteEntries.filter(entry => entry.kind === 'directory').map(entry => <button className="block w-full rounded px-2 py-1 text-left hover:bg-background" key={entry.path} onClick={() => setRemotePath(entry.path)} type="button">{entry.name}/</button>)}{!remoteLoading && !remoteEntries.length && <span className="px-2 text-(--ui-text-tertiary)">No folders found</span>}</div>
+            {remoteError && <span className="text-xs text-red-500">{remoteError}</span>}
+          </div>
+        )}
 
         {mode !== 'add-folder' && (
           <Input
@@ -268,7 +331,7 @@ export function ProjectDialog() {
                 ))}
               </ul>
             )}
-            <Button
+            {projectType === 'local' && <Button
               className="self-start"
               disabled={submitting}
               onClick={() => void pickFolder()}
@@ -278,7 +341,7 @@ export function ProjectDialog() {
             >
               <Codicon name="add" size="0.75rem" />
               {p.addFolder}
-            </Button>
+            </Button>}
           </div>
         )}
 
@@ -345,7 +408,7 @@ export function ProjectDialog() {
               {t.common.cancel}
             </Button>
             <Button
-              disabled={submitting || !name.trim() || (mode === 'create' && folders.length === 0)}
+              disabled={submitting || !name.trim() || (mode === 'create' && (projectType === 'local' ? folders.length === 0 : (!sshHost || !remotePath.startsWith('/'))))}
               onClick={() => void submit()}
               type="button"
             >

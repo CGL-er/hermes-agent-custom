@@ -3,7 +3,13 @@ Bodies are rebound onto server.py's globals at install (method_ctx.bind_module).
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from .method_ctx import HandlerRegistry, bind_module
+
+if TYPE_CHECKING:
+    def _ok(rid, result: dict) -> dict: ...
+    def _err(rid, code: int, msg: str, data=None) -> dict: ...
 
 _registry = HandlerRegistry()
 method = _registry.method
@@ -57,6 +63,53 @@ def _pick(params: dict, *keys: str) -> dict:
     return {k: params.get(k) for k in keys}
 
 
+@_projects_method("projects.ssh_hosts")
+def _(rid, params, pdb, conn) -> dict:
+    from tools.remote_projects import list_ssh_hosts
+    return _ok(rid, {"hosts": list_ssh_hosts()})
+
+
+@_projects_method("projects.remote_directory")
+def _(rid, params, pdb, conn) -> dict:
+    from tools.remote_projects import RemoteProjectTransport
+    result = RemoteProjectTransport(
+        str(params.get("ssh_host") or ""), str(params.get("remote_path") or "")
+    ).list_directory()
+    return _ok(rid, result)
+
+
+@_projects_method("projects.remote_exec")
+def _(rid, params, pdb, conn) -> dict:
+    from tools.remote_projects import RemoteProjectTransport
+    project = _require_project(pdb, conn, params)
+    if project.project_type != "remote" or not project.ssh_host or not project.remote_path:
+        raise ValueError("project is not a remote SSH project")
+    result = RemoteProjectTransport(project.ssh_host, project.remote_path).execute(
+        str(params.get("command") or ""), cwd=params.get("cwd")
+    )
+    return _ok(rid, result)
+
+
+def _remote_transport_for(pdb, conn, params):
+    from tools.remote_projects import RemoteProjectTransport
+    project = _require_project(pdb, conn, params)
+    if project.project_type != "remote" or not project.ssh_host or not project.remote_path:
+        raise ValueError("project is not a remote SSH project")
+    return RemoteProjectTransport(project.ssh_host, project.remote_path)
+
+
+@_projects_method("projects.remote_read_text")
+def _(rid, params, pdb, conn) -> dict:
+    return _ok(rid, _remote_transport_for(pdb, conn, params).read_text(str(params.get("path") or "")))
+
+
+@_projects_method("projects.remote_write_text")
+def _(rid, params, pdb, conn) -> dict:
+    return _ok(rid, _remote_transport_for(pdb, conn, params).write_text(
+        str(params.get("path") or ""), str(params.get("content") or "")
+    ))
+
+
 def _register_project_mutator(suffix: str, fn_name: str, takes_path: bool, kwargs_of) -> None:
     """``projects.<suffix>``: resolve ``params['id']`` (5062 when missing), call
     ``pdb.<fn_name>(conn, id[, path], **kwargs_of(params))``, answer with the refreshed project."""
@@ -90,9 +143,15 @@ def _(rid, params, pdb, conn) -> dict:
 
 @_projects_method("projects.create")
 def _(rid, params, pdb, conn) -> dict:
+    project_type = str(params.get("project_type") or "local").strip().lower()
+    if project_type == "remote":
+        from tools.remote_projects import list_ssh_hosts
+        ssh_host = str(params.get("ssh_host") or "").strip()
+        if ssh_host not in list_ssh_hosts():
+            raise ValueError("ssh_host must be a concrete alias from ~/.ssh/config")
     pid = pdb.create_project(
         conn, name=str(params.get("name") or ""), folders=params.get("folders") or [],
-        **_pick(params, "slug", "primary_path", "description", "icon", "color", "board_slug"))
+        **_pick(params, "slug", "primary_path", "description", "icon", "color", "board_slug", "project_type", "ssh_host", "remote_path"))
     if params.get("use"):
         pdb.set_active(conn, pid)
     from hermes_cli.observability.shared_metrics_signals import record_feature_used

@@ -39,7 +39,16 @@ vi.mock('@/i18n', () => ({
 // interactions under test.
 // vi.mock factories are hoisted above the rest of the file, so the atom must
 // be created inside vi.hoisted to exist by the time the factory runs.
-const { $newProjectDropPlacement, $projectDialog, addProjectFolders, createProject, enterProject, pickProjectFolders } =
+const {
+  $newProjectDropPlacement,
+  $projectDialog,
+  addProjectFolders,
+  browseRemoteProjectDirectory,
+  createProject,
+  enterProject,
+  listProjectSshHosts,
+  pickProjectFolders
+} =
   vi.hoisted(() => {
     const { atom } = require('nanostores') as typeof Nanostores
 
@@ -52,7 +61,9 @@ const { $newProjectDropPlacement, $projectDialog, addProjectFolders, createProje
       addProjectFolders: vi.fn(),
       createProject: vi.fn(),
       enterProject: vi.fn(),
-      pickProjectFolders: vi.fn()
+      pickProjectFolders: vi.fn(),
+      listProjectSshHosts: vi.fn(),
+      browseRemoteProjectDirectory: vi.fn()
     }
   })
 
@@ -65,6 +76,8 @@ vi.mock('@/store/projects', () => ({
   createProject,
   enterProject,
   generateProjectIdea: vi.fn(),
+  listProjectSshHosts,
+  browseRemoteProjectDirectory,
   pickProjectFolders,
   renameProject: vi.fn()
 }))
@@ -74,6 +87,8 @@ beforeEach(() => {
   createProject.mockResolvedValue({ id: 'p_created' })
   addProjectFolders.mockResolvedValue(undefined)
   pickProjectFolders.mockResolvedValue(['/Users/test/my-folder'])
+  listProjectSshHosts.mockResolvedValue(['4gpu'])
+  browseRemoteProjectDirectory.mockResolvedValue({ path: '/', entries: [{ name: 'project', path: '/project', kind: 'directory' }] })
 })
 
 vi.mock('@/store/notifications', () => ({

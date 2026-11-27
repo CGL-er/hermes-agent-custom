@@ -2941,6 +2941,78 @@
       }
     },
     {
+      "name": "projects.remote_directory",
+      "summary": "List one bounded remote directory using the selected OpenSSH config alias.",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/RemoteProjectDirectoryParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/RemoteProjectDirectoryResult"
+        }
+      }
+    },
+    {
+      "name": "projects.remote_exec",
+      "summary": "Execute a bounded command inside a persisted remote project's root.",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/RemoteProjectExecParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/RemoteProjectExecResult"
+        }
+      }
+    },
+    {
+      "name": "projects.remote_read_text",
+      "summary": "Read bounded UTF-8 text from a persisted remote project.",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/RemoteProjectFileParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/RemoteProjectReadResult"
+        }
+      }
+    },
+    {
+      "name": "projects.remote_write_text",
+      "summary": "Write bounded UTF-8 text inside a persisted remote project.",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/RemoteProjectWriteParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/RemoteProjectWriteResult"
+        }
+      }
+    },
+    {
       "name": "projects.remove_folder",
       "summary": "Detach a folder from a project.",
       "params": [
@@ -2991,6 +3063,24 @@
         "name": "result",
         "schema": {
           "$ref": "#/components/schemas/ProjectResult"
+        }
+      }
+    },
+    {
+      "name": "projects.ssh_hosts",
+      "summary": "List concrete SSH aliases from the gateway user's ~/.ssh/config.",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/SshHostsParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/SshHostsResult"
         }
       }
     },
@@ -32703,6 +32793,35 @@
             "default": null,
             "title": "Primary Path"
           },
+          "project_type": {
+            "default": "local",
+            "title": "Project Type",
+            "type": "string"
+          },
+          "ssh_host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Ssh Host"
+          },
+          "remote_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Remote Path"
+          },
           "archived": {
             "default": false,
             "title": "Archived",
@@ -33480,6 +33599,35 @@
             "default": false,
             "title": "Use",
             "type": "boolean"
+          },
+          "project_type": {
+            "default": "local",
+            "title": "Project Type",
+            "type": "string"
+          },
+          "ssh_host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Ssh Host"
+          },
+          "remote_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Remote Path"
           }
         },
         "required": [
@@ -35224,6 +35372,262 @@
         ],
         "title": "ReloadMcpStatus",
         "type": "string"
+      },
+      "RemoteProjectDirectoryParams": {
+        "additionalProperties": false,
+        "properties": {
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Profile"
+          },
+          "ssh_host": {
+            "title": "Ssh Host",
+            "type": "string"
+          },
+          "remote_path": {
+            "title": "Remote Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ssh_host",
+          "remote_path"
+        ],
+        "title": "RemoteProjectDirectoryParams",
+        "type": "object"
+      },
+      "RemoteProjectDirectoryResult": {
+        "additionalProperties": false,
+        "properties": {
+          "host": {
+            "title": "Host",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "entries": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "host",
+          "path",
+          "entries"
+        ],
+        "title": "RemoteProjectDirectoryResult",
+        "type": "object"
+      },
+      "RemoteProjectExecParams": {
+        "additionalProperties": false,
+        "properties": {
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Profile"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "command": {
+            "title": "Command",
+            "type": "string"
+          },
+          "cwd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cwd"
+          }
+        },
+        "required": [
+          "project_id",
+          "command"
+        ],
+        "title": "RemoteProjectExecParams",
+        "type": "object"
+      },
+      "RemoteProjectExecResult": {
+        "additionalProperties": false,
+        "properties": {
+          "host": {
+            "title": "Host",
+            "type": "string"
+          },
+          "cwd": {
+            "title": "Cwd",
+            "type": "string"
+          },
+          "stdout": {
+            "title": "Stdout",
+            "type": "string"
+          },
+          "stderr": {
+            "title": "Stderr",
+            "type": "string"
+          },
+          "returncode": {
+            "title": "Returncode",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "host",
+          "cwd",
+          "stdout",
+          "stderr",
+          "returncode"
+        ],
+        "title": "RemoteProjectExecResult",
+        "type": "object"
+      },
+      "RemoteProjectFileParams": {
+        "additionalProperties": false,
+        "properties": {
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Profile"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "path"
+        ],
+        "title": "RemoteProjectFileParams",
+        "type": "object"
+      },
+      "RemoteProjectReadResult": {
+        "additionalProperties": false,
+        "properties": {
+          "host": {
+            "title": "Host",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "content": {
+            "title": "Content",
+            "type": "string"
+          }
+        },
+        "required": [
+          "host",
+          "path",
+          "content"
+        ],
+        "title": "RemoteProjectReadResult",
+        "type": "object"
+      },
+      "RemoteProjectWriteParams": {
+        "additionalProperties": false,
+        "properties": {
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Profile"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "content": {
+            "title": "Content",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "path",
+          "content"
+        ],
+        "title": "RemoteProjectWriteParams",
+        "type": "object"
+      },
+      "RemoteProjectWriteResult": {
+        "additionalProperties": false,
+        "properties": {
+          "host": {
+            "title": "Host",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "host",
+          "path",
+          "bytes"
+        ],
+        "title": "RemoteProjectWriteResult",
+        "type": "object"
       },
       "RepoDiscoveryPolicy": {
         "additionalProperties": false,
@@ -44554,6 +44958,42 @@
           "session_id"
         ],
         "title": "SpawnTreeSaveResult",
+        "type": "object"
+      },
+      "SshHostsParams": {
+        "additionalProperties": false,
+        "properties": {
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Profile"
+          }
+        },
+        "title": "SshHostsParams",
+        "type": "object"
+      },
+      "SshHostsResult": {
+        "additionalProperties": false,
+        "properties": {
+          "hosts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Hosts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "hosts"
+        ],
+        "title": "SshHostsResult",
         "type": "object"
       },
       "StagedFileUpload": {

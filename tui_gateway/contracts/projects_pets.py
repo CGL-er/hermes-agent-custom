@@ -40,6 +40,9 @@ class ProjectInfo(Result):
     color: str | None = None
     board_slug: str | None = None
     primary_path: str | None = None
+    project_type: str = "local"
+    ssh_host: str | None = None
+    remote_path: str | None = None
     archived: bool = False
     created_at: int
     folders: list[ProjectFolder] = Field(default_factory=list)
@@ -84,6 +87,82 @@ class ProjectsCreateParams(ProfileParams):
     color: str | None = None
     board_slug: str | None = None
     use: bool = False
+    project_type: str = "local"
+    ssh_host: str | None = None
+    remote_path: str | None = None
+
+
+class SshHostsParams(ProfileParams):
+    pass
+
+
+class SshHostsResult(Result):
+    hosts: list[str]
+
+
+method("projects.ssh_hosts", params=SshHostsParams, result=SshHostsResult,
+       doc="List concrete SSH aliases from the gateway user's ~/.ssh/config.")
+
+
+class RemoteProjectDirectoryParams(ProfileParams):
+    ssh_host: str
+    remote_path: str
+
+
+class RemoteProjectDirectoryResult(Result):
+    host: str
+    path: str
+    entries: list[dict]
+    truncated: bool = False
+
+
+method("projects.remote_directory", params=RemoteProjectDirectoryParams, result=RemoteProjectDirectoryResult,
+       doc="List one bounded remote directory using the selected OpenSSH config alias.")
+
+
+class RemoteProjectExecParams(ProfileParams):
+    project_id: str
+    command: str
+    cwd: str | None = None
+
+
+class RemoteProjectExecResult(Result):
+    host: str
+    cwd: str
+    stdout: str
+    stderr: str
+    returncode: int
+
+
+method("projects.remote_exec", params=RemoteProjectExecParams, result=RemoteProjectExecResult,
+       doc="Execute a bounded command inside a persisted remote project's root.")
+
+
+class RemoteProjectFileParams(ProfileParams):
+    project_id: str
+    path: str
+
+
+class RemoteProjectReadResult(Result):
+    host: str
+    path: str
+    content: str
+
+
+class RemoteProjectWriteParams(RemoteProjectFileParams):
+    content: str
+
+
+class RemoteProjectWriteResult(Result):
+    host: str
+    path: str
+    bytes: int
+
+
+method("projects.remote_read_text", params=RemoteProjectFileParams, result=RemoteProjectReadResult,
+       doc="Read bounded UTF-8 text from a persisted remote project.")
+method("projects.remote_write_text", params=RemoteProjectWriteParams, result=RemoteProjectWriteResult,
+       doc="Write bounded UTF-8 text inside a persisted remote project.")
 
 
 method("projects.create", params=ProjectsCreateParams, result=OptionalProjectResult,
