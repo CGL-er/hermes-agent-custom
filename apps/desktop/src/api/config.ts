@@ -263,6 +263,14 @@ export function validateProviderCredential(
   })
 }
 
+export function getGlobalCustomEndpoints(): Promise<CustomEndpointsResponse> {
+  return hermesApi<CustomEndpointsResponse>({ path: '/api/providers/global' })
+}
+
+export function saveGlobalCustomEndpoint(endpoint: CustomEndpointUpdate): Promise<CustomEndpointsResponse> {
+  return hermesApi<CustomEndpointsResponse>({ path: '/api/providers/global', method: 'POST', body: endpoint })
+}
+
 export function getCustomEndpoints(profile?: null | string): Promise<CustomEndpointsResponse> {
   return hermesApi<CustomEndpointsResponse>({
     ...profileScoped(profile),

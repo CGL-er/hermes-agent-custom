@@ -9,7 +9,9 @@ import {
   activateCustomEndpoint,
   deleteCustomEndpoint,
   getCustomEndpoints,
+  getGlobalCustomEndpoints,
   saveCustomEndpoint,
+  saveGlobalCustomEndpoint,
   validateCustomEndpoint
 } from '@/hermes'
 import { useI18n } from '@/i18n'
@@ -117,6 +119,7 @@ export function CustomEndpointsSettings({ onConfigSaved, onMainModelChanged }: C
   // not whichever Bot is active in the left rail. Undefined follows the
   // active profile (request-shaped — never pass null, which retargets primary).
   const scopeProfile = useStore($settingsRequestProfile)
+  const [globalScope, setGlobalScope] = useState(false)
   const mounted = useRef(false)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -126,12 +129,13 @@ export function CustomEndpointsSettings({ onConfigSaved, onMainModelChanged }: C
   const [endpoints, setEndpoints] = useState<CustomEndpoint[]>([])
   const [form, setForm] = useState<EndpointForm>(EMPTY_FORM)
   const [discoveredModels, setDiscoveredModels] = useState<string[]>([])
+  const [explicitModels, setExplicitModels] = useState('')
   // Alias metadata from the last Test; the backend resolves a picked alias to its
   // canonical model + reasoning effort on Save (#93622).
   const [discoveredDetails, setDiscoveredDetails] = useState<CustomEndpointModelDetail[]>([])
 
   async function refresh() {
-    const data = await getCustomEndpoints(scopeProfile)
+    const data = globalScope ? await getGlobalCustomEndpoints() : await getCustomEndpoints(scopeProfile)
 
     if (mounted.current) {
       setEndpoints(data.endpoints)
@@ -150,7 +154,7 @@ export function CustomEndpointsSettings({ onConfigSaved, onMainModelChanged }: C
 
     async function load() {
       try {
-        const data = await getCustomEndpoints(scopeProfile)
+        const data = globalScope ? await getGlobalCustomEndpoints() : await getCustomEndpoints(scopeProfile)
 
         if (cancelled) {
           return
@@ -178,12 +182,20 @@ export function CustomEndpointsSettings({ onConfigSaved, onMainModelChanged }: C
       cancelled = true
       mounted.current = false
     }
-  }, [scopeProfile])
+  }, [scopeProfile, globalScope])
 
   async function handleSave() {
     try {
       setSaving(true)
-      const response = await saveCustomEndpoint(toPayload(form, discoveredModels, discoveredDetails), scopeProfile)
+
+      const payload = toPayload(
+        form,
+        Array.from(new Set([...discoveredModels, ...explicitModels.split(',').map(model => model.trim()).filter(Boolean)])),
+        discoveredDetails
+      )
+      const response = globalScope
+        ? await saveGlobalCustomEndpoint({ ...payload, make_default: false })
+        : await saveCustomEndpoint(payload, scopeProfile)
 
       if (!mounted.current) {
         return
@@ -345,6 +357,10 @@ export function CustomEndpointsSettings({ onConfigSaved, onMainModelChanged }: C
     <SettingsContent>
       <SettingsProfileScope className="mb-5" />
       <div className="space-y-6">
+        <div className="flex gap-2">
+          <Button onClick={() => setGlobalScope(false)} variant={globalScope ? 'outline' : 'default'}>Profile</Button>
+          <Button onClick={() => setGlobalScope(true)} variant={globalScope ? 'default' : 'outline'}>Global</Button>
+        </div>
         <section>
           <SectionHeading icon={Globe} meta={`${endpoints.length}`} page title={t.settings.customEndpoints.title} />
           <div className="divide-y divide-border/40 rounded-md border border-border/50">
@@ -470,6 +486,14 @@ export function CustomEndpointsSettings({ onConfigSaved, onMainModelChanged }: C
                 />
               </label>
             </div>
+            <label className="grid gap-1.5 text-xs text-muted-foreground">
+              Explicit models (comma-separated; discovery can stay off)
+              <Input
+                onChange={event => setExplicitModels(event.target.value)}
+                placeholder="model-a, model-b"
+                value={explicitModels}
+              />
+            </label>
             <label className="grid gap-1.5 text-xs text-muted-foreground">
               {ce.fields.apiKey}
               <Input

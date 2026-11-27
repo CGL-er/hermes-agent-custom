@@ -11,6 +11,8 @@ from __future__ import annotations
 import copy
 import logging
 import os
+import subprocess
+import tempfile
 import threading
 from pathlib import Path
 from typing import Dict, Optional
@@ -57,6 +59,30 @@ def get_managed_dir() -> Optional[Path]:
     else:
         p = _DEFAULT_MANAGED_DIR
     return p if p.is_dir() else None
+
+
+def write_managed_files(config: dict, env: dict[str, str]) -> None:
+    """Atomically install validated global provider files using the configured sudo password."""
+    managed_dir = get_managed_dir()
+    password = os.environ.get("SUDO_PASSWORD", "")
+    if managed_dir is None or not password:
+        raise RuntimeError("managed scope and SUDO_PASSWORD are required")
+    import yaml
+    config_text = yaml.safe_dump(config, sort_keys=False, allow_unicode=True)
+    env_text = "".join(f"{key}={value}\n" for key, value in env.items())
+    with tempfile.TemporaryDirectory(prefix="hermes-managed-") as tmp:
+        files = (("config.yaml", config_text, 0o644), (".env", env_text, 0o600))
+        for name, content, mode in files:
+            source = Path(tmp) / name
+            source.write_text(content, encoding="utf-8")
+            source.chmod(mode)
+            result = subprocess.run(
+                ["sudo", "-S", "install", "-m", oct(mode)[2:], str(source), str(managed_dir / name)],
+                input=(password + "\n").encode(), capture_output=True, check=False,
+            )
+            if result.returncode:
+                raise RuntimeError(f"failed to install managed {name}")
+    invalidate_managed_cache()
 
 
 def invalidate_managed_cache() -> None:

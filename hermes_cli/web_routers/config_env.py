@@ -26,6 +26,7 @@ from hermes_cli.web_server_profiles import (
 )
 from fastapi import HTTPException, Request
 from hermes_cli.config import DEFAULT_CONFIG, OPTIONAL_ENV_VARS, read_raw_config, require_readable_config_before_write, custom_endpoint_key_env, coerce_provider_id, find_provider_entry, get_compatible_custom_providers, _ENV_REF_RE, _deep_merge
+from hermes_cli.managed_scope import load_managed_config, load_managed_env, write_managed_files
 from hermes_cli.config_providers import (
     _CAMEL_ALIASES, ENDPOINT_ADDRESS_FIELDS, _canonical_api_mode, _custom_provider_entry_to_provider_config,
 )
@@ -857,6 +858,45 @@ def list_custom_endpoints(profile: Optional[str] = None):
             return _custom_endpoint_response(load_config())
 
 
+def _write_global_custom_endpoint(body: CustomEndpointUpdate) -> dict[str, Any]:
+    """Persist provider definitions globally without changing any profile model route."""
+    if not body.name.strip() or not body.base_url.strip() or not body.model.strip():
+        raise HTTPException(status_code=400, detail="name, base_url and model required")
+    config = load_managed_config()
+    providers = dict(config.get("providers") or {})
+    provider_id = coerce_provider_id(body.id or body.name)
+    entry = dict(providers.get(provider_id) or {})
+    entry.update({"name": body.name.strip(), "base_url": body.base_url.strip().rstrip("/"),
+                  "model": body.model.strip(), "discover_models": bool(body.discover_models)})
+    models = [str(m).strip() for m in (body.models or []) if str(m).strip()]
+    if body.model.strip() not in models:
+        models.insert(0, body.model.strip())
+    entry["models"] = list(dict.fromkeys(models))
+    env = dict(load_managed_env())
+    if body.api_key is not None and body.api_key.strip():
+        env_var = str(entry.get("key_env") or f"HERMES_{provider_id.upper().replace('-', '_')}_API_KEY")
+        entry["key_env"] = env_var
+        entry.pop("api_key", None)
+        env[env_var] = body.api_key.strip()
+    providers[provider_id] = entry
+    config["providers"] = providers
+    write_managed_files(config, env)
+    return config
+
+
+@router.get("/api/providers/global")
+def list_global_custom_endpoints():
+    with http_failure("GET /api/providers/global failed", 500, detail="Failed to list global providers"):
+        return _custom_endpoint_response(load_managed_config())
+
+
+@router.post("/api/providers/global")
+def upsert_global_custom_endpoint(body: CustomEndpointUpdate):
+    with http_failure("POST /api/providers/global failed", 500, detail="Failed to save global provider"):
+        config = _write_global_custom_endpoint(body)
+        response = _custom_endpoint_response(config)
+        response.update(ok=True, id=coerce_provider_id(body.id or body.name))
+        return response
 @router.post("/api/providers/custom-endpoints")
 def upsert_custom_endpoint(body: CustomEndpointUpdate, profile: Optional[str] = None):
     """Create or update a v12+ ``providers`` custom endpoint entry."""
