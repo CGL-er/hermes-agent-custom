@@ -862,7 +862,7 @@ def _write_global_custom_endpoint(body: CustomEndpointUpdate) -> dict[str, Any]:
     """Persist provider definitions globally without changing any profile model route."""
     if not body.name.strip() or not body.base_url.strip() or not body.model.strip():
         raise HTTPException(status_code=400, detail="name, base_url and model required")
-    config = load_managed_config()
+    config = load_managed_config(strict=True)
     providers = dict(config.get("providers") or {})
     provider_id = coerce_provider_id(body.id or body.name)
     entry = dict(providers.get(provider_id) or {})
@@ -872,7 +872,7 @@ def _write_global_custom_endpoint(body: CustomEndpointUpdate) -> dict[str, Any]:
     if body.model.strip() not in models:
         models.insert(0, body.model.strip())
     entry["models"] = list(dict.fromkeys(models))
-    env = dict(load_managed_env())
+    env = dict(load_managed_env(strict=True))
     if body.api_key is not None and body.api_key.strip():
         env_var = str(entry.get("key_env") or f"HERMES_{provider_id.upper().replace('-', '_')}_API_KEY")
         entry["key_env"] = env_var

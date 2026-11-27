@@ -11,6 +11,7 @@ from __future__ import annotations
 import copy
 import logging
 import os
+import re
 import subprocess
 import tempfile
 import threading
@@ -63,12 +64,18 @@ def get_managed_dir() -> Optional[Path]:
 
 def write_managed_files(config: dict, env: dict[str, str]) -> None:
     """Atomically install validated global provider files using the configured sudo password."""
+    if not isinstance(config, dict) or not isinstance(env, dict):
+        raise TypeError("managed config and env must be mappings")
+    if not config.get("providers"):
+        raise ValueError("managed provider config cannot be empty")
+    if any(not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", str(key)) for key in env):
+        raise ValueError("managed env contains an invalid key")
     managed_dir = get_managed_dir()
     password = os.environ.get("SUDO_PASSWORD", "")
     if managed_dir is None or not password:
         raise RuntimeError("managed scope and SUDO_PASSWORD are required")
-    import yaml
-    config_text = yaml.safe_dump(config, sort_keys=False, allow_unicode=True)
+    import hermes_yaml
+    config_text = hermes_yaml.safe_dump(config, sort_keys=False)
     env_text = "".join(f"{key}={value}\n" for key, value in env.items())
     with tempfile.TemporaryDirectory(prefix="hermes-managed-") as tmp:
         files = (("config.yaml", config_text, 0o644), (".env", env_text, 0o600))
@@ -149,9 +156,9 @@ def load_managed_config(*, strict: bool = False) -> dict:
                               strict=strict)
 
 
-def load_managed_env() -> dict[str, str]:
+def load_managed_env(*, strict: bool = False) -> dict[str, str]:
     """Parsed managed .env (KEY=VALUE), or {} when absent (fail-open)."""
-    return _load_managed_file(".env", _ENV_CACHE, _parse_managed_env)
+    return _load_managed_file(".env", _ENV_CACHE, _parse_managed_env, strict=strict)
 
 
 def _parse_managed_env(path: Path) -> dict[str, str]:

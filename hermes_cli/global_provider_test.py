@@ -4,8 +4,8 @@ from hermes_cli.web_routers import config_env
 
 def test_global_provider_scope_writes_provider_and_key_to_managed_files(monkeypatch):
     written = {}
-    monkeypatch.setattr(config_env, "load_managed_config", lambda: {})
-    monkeypatch.setattr(config_env, "load_managed_env", lambda: {})
+    monkeypatch.setattr(config_env, "load_managed_config", lambda **_: {})
+    monkeypatch.setattr(config_env, "load_managed_env", lambda **_: {})
     monkeypatch.setattr(config_env, "write_managed_files", lambda config, env: written.update(config=config, env=env))
 
     result = config_env._write_global_custom_endpoint(CustomEndpointUpdate(
