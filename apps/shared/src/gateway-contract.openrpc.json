@@ -3859,6 +3859,24 @@
       }
     },
     {
+      "name": "session.workspace.bind",
+      "summary": "Bind an explicit remote project identity and SSH workspace adapter to a session.",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/SessionWorkspaceBindParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/SessionWorkspaceBindResult"
+        }
+      }
+    },
+    {
       "name": "session.workspace.move",
       "summary": "Re-home a stored session's workspace; git identity is replaced and a live agent follows.",
       "params": [
@@ -35557,6 +35575,35 @@
         "title": "RemoteProjectFileParams",
         "type": "object"
       },
+      "RemoteProjectIdentity": {
+        "additionalProperties": true,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "project_type": {
+            "title": "Project Type",
+            "type": "string"
+          },
+          "ssh_host": {
+            "title": "Ssh Host",
+            "type": "string"
+          },
+          "remote_path": {
+            "title": "Remote Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "project_type",
+          "ssh_host",
+          "remote_path"
+        ],
+        "title": "RemoteProjectIdentity",
+        "type": "object"
+      },
       "RemoteProjectReadResult": {
         "additionalProperties": false,
         "properties": {
@@ -35639,6 +35686,56 @@
           "bytes"
         ],
         "title": "RemoteProjectWriteResult",
+        "type": "object"
+      },
+      "RemoteWorkspaceContext": {
+        "additionalProperties": true,
+        "properties": {
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "project_type": {
+            "title": "Project Type",
+            "type": "string"
+          },
+          "ssh_host": {
+            "title": "Ssh Host",
+            "type": "string"
+          },
+          "remote_root": {
+            "title": "Remote Root",
+            "type": "string"
+          },
+          "workdir": {
+            "title": "Workdir",
+            "type": "string"
+          },
+          "transport": {
+            "title": "Transport",
+            "type": "string"
+          },
+          "capabilities": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Capabilities",
+            "type": "object"
+          }
+        },
+        "required": [
+          "project_id",
+          "project_type",
+          "ssh_host",
+          "remote_root",
+          "workdir",
+          "transport",
+          "capabilities"
+        ],
+        "title": "RemoteWorkspaceContext",
         "type": "object"
       },
       "RepoDiscoveryPolicy": {
@@ -42427,6 +42524,84 @@
           }
         },
         "title": "SessionUsageResult",
+        "type": "object"
+      },
+      "SessionWorkspaceBindParams": {
+        "additionalProperties": false,
+        "properties": {
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Profile"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Session Id"
+          },
+          "session_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Session Key"
+          },
+          "project": {
+            "$ref": "#/components/schemas/RemoteProjectIdentity"
+          }
+        },
+        "required": [
+          "project"
+        ],
+        "title": "SessionWorkspaceBindParams",
+        "type": "object"
+      },
+      "SessionWorkspaceBindResult": {
+        "additionalProperties": false,
+        "properties": {
+          "bound": {
+            "title": "Bound",
+            "type": "boolean"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "workspace": {
+            "$ref": "#/components/schemas/RemoteWorkspaceContext"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "title": "Metadata",
+            "type": "object"
+          }
+        },
+        "required": [
+          "bound",
+          "session_id",
+          "workspace",
+          "metadata"
+        ],
+        "title": "SessionWorkspaceBindResult",
         "type": "object"
       },
       "SessionWorkspaceMoveParams": {

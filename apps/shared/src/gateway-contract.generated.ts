@@ -3590,6 +3590,35 @@ export interface SessionWorkspaceMoveResult {
   branch?: string | null
   git_repo_root?: string | null
 }
+export interface SessionWorkspaceBindParams {
+  profile?: string | null
+  session_id?: string | null
+  session_key?: string | null
+  project: RemoteProjectIdentity
+}
+export interface RemoteProjectIdentity {
+  id: string
+  project_type: string
+  ssh_host: string
+  remote_path: string
+  [key: string]: unknown
+}
+export interface SessionWorkspaceBindResult {
+  bound: boolean
+  session_id: string
+  workspace: RemoteWorkspaceContext
+  metadata: Record<string, unknown>
+}
+export interface RemoteWorkspaceContext {
+  project_id: string
+  project_type: string
+  ssh_host: string
+  remote_root: string
+  workdir: string
+  transport: string
+  capabilities: Record<string, string[]>
+  [key: string]: unknown
+}
 export interface SessionCwdSetParams {
   session_id: string
   profile?: string | null
@@ -6896,6 +6925,8 @@ export interface RpcMethods {
   'session.undo': { params: SessionUndoParams; result: SessionUndoResult }
   /** Token / context / cost counters for the session (+ Nous credit lines when available). */
   'session.usage': { params: SessionUsageParams; result: SessionUsageResult }
+  /** Bind an explicit remote project identity and SSH workspace adapter to a session. */
+  'session.workspace.bind': { params: SessionWorkspaceBindParams; result: SessionWorkspaceBindResult }
   /** Re-home a stored session's workspace; git identity is replaced and a live agent follows. */
   'session.workspace.move': { params: SessionWorkspaceMoveParams; result: SessionWorkspaceMoveResult }
   /** Strict provider check through the same runtime resolution the agent uses on session creation. */
@@ -7225,6 +7256,7 @@ export const RPC_METHODS = [
   'session.title',
   'session.undo',
   'session.usage',
+  'session.workspace.bind',
   'session.workspace.move',
   'setup.runtime_check',
   'setup.status',

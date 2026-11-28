@@ -371,6 +371,40 @@ method("session.workspace.move", params=SessionWorkspaceMoveParams, result=Sessi
        doc="Re-home a stored session's workspace; git identity is replaced and a live agent follows.")
 
 
+class RemoteProjectIdentity(OpenModel):
+    id: str
+    project_type: str
+    ssh_host: str
+    remote_path: str
+
+
+class RemoteWorkspaceContext(OpenModel):
+    project_id: str
+    project_type: str
+    ssh_host: str
+    remote_root: str
+    workdir: str
+    transport: str
+    capabilities: dict[str, list[str]]
+
+
+class SessionWorkspaceBindParams(ProfileParams):
+    session_id: str | None = None
+    session_key: str | None = None
+    project: RemoteProjectIdentity
+
+
+class SessionWorkspaceBindResult(Result):
+    bound: bool
+    session_id: str
+    workspace: RemoteWorkspaceContext
+    metadata: dict
+
+
+method("session.workspace.bind", params=SessionWorkspaceBindParams, result=SessionWorkspaceBindResult,
+       doc="Bind an explicit remote project identity and SSH workspace adapter to a session.")
+
+
 class SessionCwdSetParams(SessionParams):
     cwd: str
 

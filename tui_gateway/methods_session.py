@@ -1043,6 +1043,70 @@ def _(rid, params: dict) -> dict:
     return _ok(rid, {"cwd": target_cwd, "branch": branch, "git_repo_root": root})
 
 
+@method("session.workspace.bind")
+def _(rid, params: dict) -> dict:
+    """Bind a remote project and persist the binding without creating a local fallback."""
+    target = _str_param(params, "session_id") or _str_param(params, "session_key")
+    project = params.get("project")
+    if not target:
+        return _err(rid, 4006, "session_id or session_key required")
+    if not isinstance(project, dict):
+        return _err(rid, 4002, "project object required", {"code": "invalid_workspace"})
+    if project.get("project_type") != "remote":
+        return _err(rid, 4002, "only remote projects can be bound", {"code": "invalid_workspace"})
+    required = ("id", "ssh_host", "remote_path")
+    if any(not str(project.get(key) or "").strip() for key in required):
+        return _err(rid, 4002, "remote project identity requires id, ssh_host, and remote_path",
+                    {"code": "invalid_workspace"})
+    identity = {key: str(project[key]).strip() for key in ("id", "project_type", "ssh_host", "remote_path")}
+    from tools.remote_workspace import _SAFE_HOST, normalize_remote_path, restore
+    if not _SAFE_HOST.fullmatch(identity["ssh_host"]):
+        return _err(rid, 4002, "ssh_host is not a safe SSH alias", {"code": "invalid_workspace"})
+    try:
+        identity["remote_path"] = normalize_remote_path(identity["remote_path"])
+    except ValueError as exc:
+        return _err(rid, 4002, str(exc), {"code": "invalid_workspace"})
+
+    with _sessions_lock:
+        live_sid, live = target if target in _sessions else "", _sessions.get(target)
+        if live is None:
+            live_sid, live = next(((sid, record) for sid, record in _sessions.items()
+                                   if record.get("session_key") == target), ("", None))
+    if live is None:
+        # A stored session must exist before a binding is installed. Persisting only the logical
+        # project identity lets resume restore the same remote backend after this process exits.
+        with _profile_db(params, writer=True) as db, _persistence_for(db) as persistence:
+            if persistence is None:
+                return _db_unavailable_error(rid, code=5007)
+            row = persistence.sessions.get(target)
+            if row is None:
+                return _err(rid, 4007, "session not found")
+            from tui_gateway.agent_factory import _parse_model_config
+            from persistence.conversation.sessions import ReplaceSessionConfig
+            config = _parse_model_config(getattr(row, "model_config", None), quiet=True)
+            config["remote_project"] = identity
+            model = str(getattr(row, "model", "") or config.get("model") or "").strip() or None
+            persistence.sessions.replace_session_config(target, ReplaceSessionConfig(config, model))
+
+    workspace = restore(live_sid or target, identity)
+    from tools.remote_workspace import attach as attach_workspace
+    if live is not None:
+        with _sessions_lock:
+            live["remote_project"] = identity
+            attach_workspace(live_sid, workspace)
+            if live.get("session_key") and live.get("session_key") != live_sid:
+                attach_workspace(live["session_key"], workspace)
+        with contextlib.suppress(Exception):
+            _persist_live_session_runtime(live)
+        _emit_session_info_for_session(live_sid, live)
+    if workspace.error:
+        return _err(rid, 5020, "remote workspace activation failed", {
+            "code": "remote_stale", "project_id": identity["id"], "message": workspace.error})
+    payload = {"bound": True, "session_id": target, "workspace": workspace.context(),
+               "metadata": workspace.bootstrap or {}}
+    return _ok(rid, payload)
+
+
 @method("session.active_list")
 def _(rid, params: dict) -> dict:
     """Live TUI sessions in this process (not a DB browser)."""
