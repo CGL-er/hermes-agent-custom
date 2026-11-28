@@ -10,6 +10,7 @@ from .method_ctx import HandlerRegistry, bind_module
 if TYPE_CHECKING:
     def _ok(rid, result: dict) -> dict: ...
     def _err(rid, code: int, msg: str, data=None) -> dict: ...
+    def _apply_remote_project_workspace(task_id: str, project: dict) -> None: ...
 
 _registry = HandlerRegistry()
 method = _registry.method
@@ -175,7 +176,12 @@ def _(rid, params, pdb, conn) -> dict:
 
 @_projects_method("projects.set_active")
 def _(rid, params, pdb, conn) -> dict:
-    pdb.set_active(conn, _require_project(pdb, conn, params).id if params.get("id") else None)
+    project = _require_project(pdb, conn, params) if params.get("id") else None
+    pdb.set_active(conn, project.id if project else None)
+    # Desktop activation is explicit. Bind the current chat for remote projects;
+    # local projects retain their existing cwd behavior.
+    if project is not None and project.project_type == "remote" and params.get("session_id"):
+        _apply_remote_project_workspace(str(params["session_id"]), project.to_dict())
     return _ok(rid, {"active_id": pdb.get_active_id(conn)})
 
 

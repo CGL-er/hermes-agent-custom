@@ -1451,7 +1451,7 @@ export async function setActiveProject(id: null | string): Promise<void> {
   const res = await gatewayRequestOn<{ active_id: null | string }>(
     context.gateway,
     'projects.set_active',
-    projectParams({ id }, context.profile)
+    projectParams({ id, session_id: $selectedStoredSessionId.get() ?? undefined }, context.profile)
   )
 
   $activeProjectId.set(res.active_id ?? null)

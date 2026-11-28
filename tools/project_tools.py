@@ -16,11 +16,17 @@ from tools.registry import registry
 # Set by the GUI gateway: ``(task_id, primary_path, project_name)`` re-anchors that session's
 # workspace. ``None`` in CLI/messaging — the DB write still happens, nothing to move.
 _workspace_callback: Optional[Callable[[str, str, str], None]] = None
+_remote_workspace_callback: Optional[Callable[[str, dict], None]] = None
 
 
 def set_project_workspace_callback(fn: Optional[Callable[[str, str, str], None]]) -> None:
     global _workspace_callback
     _workspace_callback = fn
+
+
+def set_remote_workspace_callback(fn: Optional[Callable[[str, dict], None]]) -> None:
+    global _remote_workspace_callback
+    _remote_workspace_callback = fn
 
 
 def _primary_path(proj) -> Optional[str]:
@@ -66,9 +72,12 @@ def _resolve(conn, token: str):
 def _activated(proj, task_id: Optional[str]) -> str:
     primary = _primary_path(proj)
     _apply_workspace(task_id, primary, proj.name)
+    if proj.project_type == "remote" and _remote_workspace_callback and task_id:
+        _remote_workspace_callback(task_id, proj.to_dict())
     return json.dumps({
         "success": True, "id": proj.id, "slug": proj.slug, "name": proj.name,
-        "primary_path": primary})
+        "primary_path": primary, "project_type": proj.project_type,
+        "ssh_host": proj.ssh_host, "remote_path": proj.remote_path})
 
 
 def _calling_session_project_id(conn, task_id: Optional[str]) -> tuple[bool, Optional[str]]:

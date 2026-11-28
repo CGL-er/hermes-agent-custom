@@ -249,6 +249,10 @@ def _persist_live_session_runtime(session: dict | None) -> None:
             if (tier_override := session.get("create_service_tier_override")) is not None:
                 # agent.service_tier is None for explicit normal; without this the distinction is erased on every persist.
                 model_config["service_tier"] = tier_override or "normal"
+            if isinstance(remote_project := session.get("remote_project"), dict):
+                model_config["remote_project"] = {
+                    key: remote_project.get(key) for key in ("id", "project_type", "ssh_host", "remote_path")
+                    if remote_project.get(key)}
             model = str(model_config.get("model") or "").strip()
             persistence.sessions.replace_session_config(session_key, ReplaceSessionConfig(model_config, model or None))
     except Exception:

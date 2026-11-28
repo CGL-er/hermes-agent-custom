@@ -1603,6 +1603,30 @@ def terminal_tool(
     ``_host_local`` forces the local backend for Hermes-owned control-plane
     children (kept in a separate env cache from the configured backend).
     """
+    # Explicit remote project bindings must never fall through to the local cwd. Keep this
+    # narrow adapter before ordinary backend planning; local sessions are unchanged.
+    from tools.remote_workspace import get as get_remote_workspace
+    remote_workspace = get_remote_workspace(task_id or session_id)
+    if remote_workspace is not None and not _host_local:
+        if background or pty or persist_on_release:
+            return json.dumps({"success": False, "status": "unsupported", "error": {
+                "code": "remote_unsupported", "operation": "terminal_background",
+                "message": "background/pty terminal jobs are not supported for remote projects yet"}}, ensure_ascii=False)
+        if not isinstance(command, str) or not command.strip():
+            return json.dumps({"success": False, "status": "error", "error": "command must not be empty"})
+        try:
+            config = _get_env_config()
+            verdict = _run_approval_guards(command, "ssh", config, force=force)
+            cwd = workdir or remote_workspace.remote_path
+            result = remote_workspace.transport.execute(command, cwd=cwd, timeout=timeout)
+            return json.dumps({"success": result["returncode"] == 0, "status": "completed",
+                               "output": result["stdout"], "stderr": result["stderr"],
+                               "returncode": result["returncode"], "cwd": result["cwd"],
+                               "host": result["host"], "approval": getattr(verdict, "note", None)}, ensure_ascii=False)
+        except Exception as exc:
+            return json.dumps({"success": False, "status": "error", "error": {
+                "code": "remote_execution_failed", "message": str(exc),
+                "project_id": remote_workspace.project_id}}, ensure_ascii=False)
     from hermes_cli.observability.shared_metrics_loop import record_terminal_backend as _metered
     plan = None
     try:

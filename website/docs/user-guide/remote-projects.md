@@ -7,12 +7,16 @@ Desktop project creation supports two locations:
 
 Remote creation loads concrete aliases from `~/.ssh/config` (wildcard-only entries are omitted) and browses directories through OpenSSH. Directory listings are bounded and return structured entries. Remote project reads, writes, and command execution are exposed through the project RPC transport and are confined to the persisted remote root; command output and text file transfers are bounded.
 
+## Runtime binding
+
+When a remote project is explicitly activated for a chat, the gateway binds that session to the persisted remote project identity (`project_id`, SSH alias, and root). The core AI-facing `read_file`, `write_file`, and foreground `terminal` operations then use the remote transport; they do not silently execute on the local host. The session row stores the remote identity in `model_config.remote_project`, and resume restores it. Bootstrap creates a versioned runner and metadata under `~/.cache/hermes/remote/<version>/` on the target host, never under the project root, and uses private temporary files plus atomic renames.
+
+Remote bindings fail closed when bootstrap or SSH is stale: operations return structured `remote_stale` errors. Patch, search, delete/move, background/PTY terminal jobs, git/worktree operations, repository discovery, kanban worktrees, and native file-manager reveal remain unsupported and return explicit `remote_unsupported` errors. Remote paths are normalized and checked against the persisted root locally and via remote `realpath` checks before read/write/exec.
+
 ## Current boundaries
 
 - The project dialog is the supported creation and browsing surface. Existing Local projects are unchanged.
-- The general AI terminal/file tools still follow the session terminal backend and do not automatically switch to a remote project's SSH alias merely because the sidebar project is selected. This is intentional: silently falling back to Local would be unsafe. Future routing must bind a session's execution backend explicitly to the project's transport.
 - Remote project creation does not create a directory. The selected root must already exist and be readable by the configured SSH account.
-- Git worktrees, repository discovery, kanban worktrees, and native file-manager reveal actions remain local-only until they gain explicit remote implementations.
 - The remote transport uses non-interactive OpenSSH (`BatchMode=yes`); password prompts, interactive 2FA, and agent approval dialogs are unsupported in this MVP.
 
 The backend returns structured errors for unsupported or invalid remote operations rather than executing them on the local host.

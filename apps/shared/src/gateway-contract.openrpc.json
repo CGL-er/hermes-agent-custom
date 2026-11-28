@@ -33950,6 +33950,18 @@
             ],
             "default": null,
             "title": "Id"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Session Id"
           }
         },
         "title": "ProjectsSetActiveParams",

@@ -227,12 +227,36 @@ def _apply_project_workspace(task_id: str, path: str, _name: str = "") -> None:
         logger.debug("failed to emit session.info after project workspace move", exc_info=True)
 
 
+def _apply_remote_project_workspace(task_id: str, project: dict) -> None:
+    """Bind an explicitly selected remote project to the live session and persist its identity."""
+    from tools.remote_workspace import restore
+    key = str(task_id or "")
+    with _sessions_lock:
+        sid, session = (key, _sessions[key]) if key in _sessions else next(
+            ((s, c) for s, c in _sessions.items() if c.get("session_key") == key), ("", None))
+    if session is None:
+        return
+    workspace = restore(key, project)
+    session.update(remote_project={"id": workspace.project_id, "project_type": "remote",
+                                   "ssh_host": workspace.ssh_host, "remote_path": workspace.remote_path})
+    session["cwd"] = workspace.remote_path
+    session["explicit_cwd"] = True
+    _register_session_cwd(session)
+    # Remote roots are not host paths: never git-probe or rewrite them locally.
+    with contextlib.suppress(Exception):
+        from tui_gateway.agent_factory import _persist_live_session_runtime
+        _persist_live_session_runtime(session)
+    with contextlib.suppress(Exception):
+        _emit("session.info", sid, _session_info(session.get("agent"), session))
+
+
 def _wire_callbacks(sid: str):
     from tools.terminal_tool import set_sudo_password_callback
     from tools.terminal_tool_sudo import get_sudo_prompt_command
     from gateway.run import _redact_approval_command
     from tools.skills_tool import set_secret_capture_callback
     from tools.project_tools import set_project_workspace_callback
+    from tools.project_tools import set_remote_workspace_callback
 
     def secret_cb(env_var, prompt, metadata=None):
         pl = {"prompt": prompt, "env_var": env_var, **({"metadata": metadata} if metadata else {})}
@@ -262,6 +286,7 @@ def _wire_callbacks(sid: str):
     set_sudo_password_callback(lambda: _ask(
         "sudo", sid, {"command": _redact_approval_command(get_sudo_prompt_command())}, timeout=120))
     set_project_workspace_callback(_apply_project_workspace)
+    set_remote_workspace_callback(_apply_remote_project_workspace)
     set_secret_capture_callback(secret_cb)
     # External password-manager unlock: the renderer shows a masked master-password card; the
     # answer is consumed by the manager CLI on stdin and only a session token stays in memory.

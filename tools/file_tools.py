@@ -311,6 +311,9 @@ def _get_file_ops(task_id: str = "default") -> ShellFileOperations:
     with a registered env override keep their isolation. In a hosted scope every
     task id resolves to the agent's sandbox, so these operations run there.
     """
+    from tools.remote_workspace import file_operations as remote_file_operations
+    if remote_ops := remote_file_operations(task_id):
+        return remote_ops
     from tools.environments.sandbox_scope import admit_env
     from tools.terminal_tool import (
         _active_environments, _env_lock, _last_activity, _start_cleanup_thread,
@@ -644,6 +647,13 @@ def read_file_tool(path: str, offset: int = 1, limit: int = DEFAULT_READ_LIMIT, 
     → negative-result cache → dedup stub → real read.
     """
     try:
+        from tools.remote_workspace import get as get_remote_workspace, remote_path as remote_path_for_task
+        if (remote := get_remote_workspace(task_id)) is not None:
+            if remote.error:
+                return json.dumps({"success": False, "error": {"code": "remote_stale",
+                    "project_id": remote.project_id, "message": remote.error}}, ensure_ascii=False)
+            result = _get_file_ops(task_id).read_file(remote_path_for_task(task_id, path), offset, limit)
+            return json.dumps(result.to_dict(), ensure_ascii=False)
         offset, limit = normalize_read_pagination(offset, limit)
 
         # On the RAW model-supplied string, before any expanduser()/resolve():
@@ -898,6 +908,13 @@ def write_file_tool(path: str, content: str, task_id: str = "default",
     (unadvertised in the schema; the mirror rejection error teaches it — the
     cross-PROFILE guard it was named for no longer exists).
     """
+    from tools.remote_workspace import get as get_remote_workspace, remote_path as remote_path_for_task
+    if (remote := get_remote_workspace(task_id)) is not None:
+        if remote.error:
+            return json.dumps({"success": False, "error": {"code": "remote_stale",
+                "project_id": remote.project_id, "message": remote.error}}, ensure_ascii=False)
+        result = _get_file_ops(task_id).write_file(remote_path_for_task(task_id, path), content)
+        return json.dumps(result.to_dict(), ensure_ascii=False)
     # write_file checks the binary-document guard before the mirror guard.
     err = (_check_sensitive_path(path, task_id)
            or _check_binary_document_write(path, task_id)
@@ -994,6 +1011,12 @@ def patch_tool(mode: str = "replace", path: str | None = None, old_string: str |
     ``cross_profile``: same semantics as ``write_file``'s flag (mirror-guard
     bypass only; unadvertised).
     """
+    from tools.remote_workspace import get as get_remote_workspace
+    if (remote := get_remote_workspace(task_id)) is not None:
+        code = "remote_stale" if remote.error else "remote_unsupported"
+        message = remote.error or "patch is not yet supported for remote projects; use write_file."
+        return json.dumps({"success": False, "error": {"code": code, "operation": "patch",
+            "project_id": remote.project_id, "message": message}}, ensure_ascii=False)
     _paths_to_check = [path] if path else []
     _content_write_paths = list(_paths_to_check)
     _entry_paths: list[str] = []
@@ -1085,6 +1108,12 @@ def search_tool(pattern: str, target: str = "content", path: str = ".",
                 order: str = "discovery",
                 task_id: str = "default") -> str:
     """Search for content or files."""
+    from tools.remote_workspace import get as get_remote_workspace
+    if (remote := get_remote_workspace(task_id)) is not None:
+        code = "remote_stale" if remote.error else "remote_unsupported"
+        message = remote.error or "search is not yet supported for remote projects; use terminal with a confined command."
+        return json.dumps({"success": False, "error": {"code": code, "operation": "search",
+            "project_id": remote.project_id, "message": message}}, ensure_ascii=False)
     try:
         offset, limit = normalize_search_pagination(offset, limit)
 

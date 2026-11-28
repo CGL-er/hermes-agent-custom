@@ -217,6 +217,7 @@ class ProjectsSetActiveParams(ProfileParams):
     """No ``id`` (or null) clears the active project."""
 
     id: str | None = None
+    session_id: str | None = None
 
 
 class ActiveIdResult(Result):

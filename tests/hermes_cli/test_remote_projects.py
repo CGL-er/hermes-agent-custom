@@ -8,6 +8,8 @@ import pytest
 from hermes_cli import projects_db as pdb
 from tools.remote_projects import (
     RemoteProjectTransport,
+    RemoteProjectFileOperations,
+    bootstrap_remote_runtime,
     list_ssh_hosts,
     normalize_remote_path,
 )
@@ -85,7 +87,8 @@ def test_transport_exec_runs_in_confined_project_root(monkeypatch):
     result = transport.execute("printf ok", cwd="/srv/project/src")
 
     assert result == {"host": "4gpu", "cwd": "/srv/project/src", "stdout": "ok\n", "stderr": "", "returncode": 0}
-    assert "cd -- /srv/project/src" in calls[0][-1]
+    assert 'cd -- "$resolved"' in calls[0][-1]
+    assert "realpath -e" in calls[0][-1]
     with pytest.raises(ValueError, match="outside project root"):
         transport.execute("pwd", cwd="/etc")
 
@@ -105,3 +108,49 @@ def test_remote_project_metadata_roundtrip(tmp_path: Path):
         assert json.loads(json.dumps(project.to_dict()))["ssh_host"] == "4gpu"
     finally:
         conn.close()
+
+
+def test_remote_runtime_bootstrap_is_versioned_idempotent_and_outside_project(monkeypatch):
+    calls = []
+
+    def fake_run(args, **kwargs):
+        calls.append(args[-1])
+        return type("Result", (), {"returncode": 0, "stdout": "HERMES_REMOTE_RUNNER_1\n", "stderr": ""})()
+
+    monkeypatch.setattr("tools.remote_projects.subprocess.run", fake_run)
+    first = bootstrap_remote_runtime("4gpu")
+    second = bootstrap_remote_runtime("4gpu")
+    assert first == second
+    assert ".cache/hermes/remote/1" in calls[0]
+    assert "$HOME/.cache/hermes/remote/1" in calls[0]
+    assert "/srv/project" not in calls[0]
+    assert "metadata.json" in calls[0]
+    assert "mv -f" in calls[0]
+
+
+def test_remote_file_core_path_and_explicit_unsupported(monkeypatch):
+    transport = RemoteProjectTransport("4gpu", "/srv/project")
+    monkeypatch.setattr(transport, "read_text", lambda path: {"content": "a\nb\n"})
+    monkeypatch.setattr(transport, "write_text", lambda path, content: {"bytes": len(content)})
+    ops = RemoteProjectFileOperations(transport)
+    assert ops.read_file("/srv/project/a.txt").content == "1|a\n2|b"
+    assert ops.write_file("/srv/project/a.txt", "ok").bytes_written == 2
+    assert '"code": "remote_unsupported"' in ops.search("x").error
+
+
+def test_remote_binding_stale_state_is_explicit_and_does_not_fall_back(monkeypatch):
+    import tools.remote_workspace as runtime
+    def offline(_host):
+        raise RuntimeError("offline")
+    monkeypatch.setattr(runtime, "bootstrap_remote_runtime", offline)
+    workspace = runtime.restore("session-1", {
+        "id": "p_remote", "project_type": "remote", "ssh_host": "4gpu", "remote_path": "/srv/project"})
+    assert workspace.error == "offline"
+    assert runtime.get("session-1") is workspace
+    assert json.loads(runtime.unsupported("patch", project_id=workspace.project_id))["error"]["code"] == "remote_unsupported"
+
+
+def test_local_project_does_not_create_remote_binding():
+    import tools.remote_workspace as runtime
+    runtime.unbind("local-session")
+    assert runtime.get("local-session") is None

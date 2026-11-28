@@ -2708,6 +2708,7 @@ export interface ProjectsArchiveParams {
 export interface ProjectsSetActiveParams {
   profile?: string | null
   id?: string | null
+  session_id?: string | null
 }
 export interface ActiveIdResult {
   active_id?: string | null

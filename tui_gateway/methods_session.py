@@ -540,10 +540,13 @@ class _Resume:
             follows_profile = _row_follows_profile(self.found)
         else:
             model_config, follows_profile = {}, False
+        model_config_remote = _parse_model_config((self.found or {}).get("model_config"), quiet=True)
+        remote_project = model_config_remote.get("remote_project") if isinstance(model_config_remote.get("remote_project"), dict) else None
         record = _deferred_session_record(
             self.target, cols=self.cols, cwd=cwd, history=history, lease=None, source=source,
             close_on_disconnect=_flag(self.params, "close_on_disconnect"),
-            profile_home=self.profile_home, explicit_cwd=bool(self.profile_resume_cwd), **extra)
+            profile_home=self.profile_home, explicit_cwd=bool(self.profile_resume_cwd),
+            remote_project=remote_project, **extra)
         if follows_profile:
             record.update(follow_profile_config=True, composer_override_profile=(
                 model_config.get("composer_override_profile") if overrides and overrides.get("model_override") else None))
@@ -906,8 +909,12 @@ def _resume_eager(ctx: _Resume) -> dict:
             return _resume_reuse_live_locked(ctx, *live)
         try:
             with _profile_build_scope(ctx.profile_home):
+                from tui_gateway.agent_factory import _parse_model_config
+                model_config = _parse_model_config((ctx.found or {}).get("model_config"), quiet=True)
+                remote_project = model_config.get("remote_project") if isinstance(model_config.get("remote_project"), dict) else None
                 _init_session(sid, ctx.target, agent, history, cols=ctx.cols, cwd=ctx.profile_resume_cwd, session_db=ctx.db,
-                              source=source, profile_home=ctx.profile_home, explicit_cwd=bool(ctx.profile_resume_cwd))
+                              source=source, profile_home=ctx.profile_home, explicit_cwd=bool(ctx.profile_resume_cwd),
+                              remote_project=remote_project)
                 # Ownership TRANSFER: the agent holds the handle for life (AIAgent.close() releases it). The
                 # owns_db drop is UNCONDITIONAL — the session is registered against the handle, so the finally
                 # must not close it even if the transfer was refused (a leak beats "closed database" every
@@ -918,7 +925,6 @@ def _resume_eager(ctx: _Resume) -> dict:
             if (session := _sessions.get(sid)) is not None:
                 if stored_runtime_overrides.get("model_override") is not None:
                     session["model_override"] = stored_runtime_overrides["model_override"]
-                model_config = _parse_model_config(ctx.found.get("model_config"), quiet=True)
                 if _row_follows_profile(ctx.found):
                     session["follow_profile_config"] = True
                     session["composer_override_profile"] = (
